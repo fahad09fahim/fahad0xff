@@ -1,0 +1,35 @@
+# Search queries for discovery.
+#
+# Add or remove queries freely. These are passed to search providers and are the
+# single source of truth for what Fahad0xFinder looks for.
+#
+# Two groups:
+#   - self-hosted queries (exclude centralized platforms)
+#   - platform queries (surface programs on third-party platforms, for reference)
+
+queries:
+  # --- self-hosted ---
+  - '"bug bounty" "reward" -hackerone -bugcrowd'
+  - '"bug bounty program" "reward" -hackerone -bugcrowd'
+  - '"security researchers" "bounty"'
+  - '"vulnerability rewards" "security"'
+  - '"responsible disclosure" "bounty"'
+  - '"security bounty" "report a vulnerability"'
+  - '"bug bounty" "hall of fame" "reward"'
+  - '"reward" "critical vulnerability" "report" -hackerone -bugcrowd'
+  - '"self-hosted" "bug bounty" "reward"'
+  - '"submit a vulnerability" "reward"'
+  # --- third-party platforms (reference) ---
+  - '"hackerone" "bug bounty" program'
+  - '"bugcrowd" "bug bounty" program'
+  - '"intigriti" "bug bounty"'
+  - '"yeswehack" "bug bounty"'
+  - '"immunefi" "bounty"'
+  - '"hackenproof" "bug bounty"'
+
+sources:
+  # Enable or disable individual search providers.
+  duckduckgo: true
+  bing: true
+  github: true
+  security_txt: true
