@@ -29,7 +29,21 @@ queries:
 
 sources:
   # Enable or disable individual search providers.
+  google: true
   duckduckgo: true
   bing: true
   github: true
+  yandex: true
+  baidu: true
+  brave: true
+  searxng: true
+  stract: true
+  swisscows: true
+  aol: true
+  yep: true
+  gibiru: true
+  kagi: false        # requires an account / API token
+  exalead: false     # public web search discontinued
   security_txt: true
+  # Third-party platform datasets (HackerOne/Bugcrowd/Intigriti/YesWeHack).
+  datasets: true

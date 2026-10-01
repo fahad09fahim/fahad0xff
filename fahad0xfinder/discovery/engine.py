@@ -28,6 +28,7 @@ from ..utils.urls import canonical_url, extract_domain, registrable_domain
 from .search import SearchEngine
 from .security_txt import discover_from_domains, fetch_security_txt
 from .sources import DiscoveryCandidate
+from .dataset import fetch_bounty_targets, DatasetProgram
 from ..verification.legitimacy import classify
 from ..verification.organization import extract_organization
 from ..verification.platform import detect_platform
@@ -210,8 +211,13 @@ class DiscoveryEngine:
         queries = load_queries()
         stats["queries"] = len(queries)
 
+        # Ingest third-party platform datasets first — this is the reliable,
+        # structured source for HackerOne/Bugcrowd/Intigriti/YesWeHack programs.
+        if sources_cfg.get("datasets", True):
+            self._ingest_datasets()
+
         search = SearchEngine(
-            timeout=settings.request_timeout,
+            timeout=min(settings.request_timeout, 8.0),
             max_concurrent=settings.max_concurrent_requests,
             enabled=sources_cfg,
         )
@@ -356,6 +362,76 @@ class DiscoveryEngine:
             ok = self._notify_closed(program, previous_status)
             if ok:
                 stats["discord_alerts"] += 1
+
+    # ----------------------------------------------------------- dataset source
+    def _ingest_datasets(self) -> None:
+        self._progress("dataset", {"status": "Fetching third-party platform datasets"})
+        try:
+            programs = fetch_bounty_targets(self.settings.request_timeout, progress=self._progress)
+        except Exception as exc:
+            logger.warning("Dataset ingestion failed: %s", exc)
+            self._progress("dataset", {"status": "Dataset ingestion skipped", "error": str(exc)})
+            return
+        for dp in programs:
+            if self._stopped():
+                break
+            try:
+                self._ingest_dataset_program(dp)
+            except Exception as exc:
+                logger.exception("Dataset program failed: %s", exc)
+                self.stats["errors"] += 1
+
+    def _ingest_dataset_program(self, dp: DatasetProgram) -> None:
+        from ..database.models import (
+            CONFIDENCE_LOW,
+            CONFIDENCE_MEDIUM,
+            HOSTING_THIRD_PARTY,
+            REWARD_PAID,
+            Program,
+        )
+
+        now = _now()
+        program = Program(
+            company_name=dp.name,
+            company_domain=registrable_domain(dp.website) if dp.website else "",
+            program_name=dp.name,
+            program_url=dp.url,
+            canonical_url=canonical_url(dp.url),
+            hosting_type=HOSTING_THIRD_PARTY,
+            platform=dp.platform,
+            status=dp.status,
+            reward_type=dp.reward_type,
+            minimum_reward=dp.min_reward,
+            maximum_reward=dp.max_reward,
+            currency="USD",
+            scope_summary=dp.scope_summary,
+            first_seen=now,
+            last_seen=now,
+            last_verified=now,
+            confidence=CONFIDENCE_MEDIUM if dp.reward_type == REWARD_PAID else CONFIDENCE_LOW,
+            rejected=False,
+        )
+        existing = self.db.find_by_canonical(program.canonical_url)
+        if existing is None:
+            program_id = self.db.upsert_program(program)
+            program.id = program_id
+            self.db.clear_evidence(program_id)
+            for ev in dp.evidence:
+                self.db.add_evidence(program_id, ev)
+            self.stats["third_party"] += 1
+            return
+
+        program.first_seen = existing.first_seen
+        program.manually_approved = existing.manually_approved
+        program_id = self.db.upsert_program(program)
+        program.id = program_id
+        self.db.clear_evidence(program_id)
+        for ev in dp.evidence:
+            self.db.add_evidence(program_id, ev)
+
+        for change in detect_changes(existing, program):
+            self.db.record_change(change)
+            self.stats["changed"] += 1
 
     # ------------------------------------------------------------------ helpers
     def _build_program(
