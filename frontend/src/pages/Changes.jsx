@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { GitCompareArrows, Sparkles } from 'lucide-react'
 import { api } from '../api.js'
-import { Spinner, Badge, EmptyState } from '../components/ui.jsx'
+import { Spinner, Badge, EmptyState, formatDateTime } from '../components/ui.jsx'
 
 const KIND_TONE = {
   reward: 'green',
@@ -88,7 +88,7 @@ export default function Changes() {
                     <p className="text-accent-green">{c.current_value || '—'}</p>
                   </div>
                 </div>
-                <p className="text-xs text-slate-600 mt-2 mono">{c.detected_at}</p>
+                <p className="text-xs text-slate-600 mt-2 mono">{formatDateTime(c.detected_at)}</p>
               </div>
             ))}
           </div>
@@ -117,7 +117,7 @@ export default function Changes() {
                     ? `$${(p.minimum_reward ?? 0).toLocaleString()} – $${(p.maximum_reward ?? 0).toLocaleString()}`
                     : p.reward_type}</td>
                   <td className="td"><Badge tone={p.hosting_type === 'SELF_HOSTED' ? 'green' : 'amber'}>{p.hosting_type}</Badge></td>
-                  <td className="td mono text-xs text-slate-400">{p.first_seen?.slice(0, 10)}</td>
+                  <td className="td mono text-xs text-slate-400">{formatDateTime(p.first_seen)}</td>
                 </tr>
               ))}
             </tbody>

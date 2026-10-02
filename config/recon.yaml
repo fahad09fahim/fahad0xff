@@ -1,0 +1,262 @@
+# Recon engine configuration — edit freely, no code changes required.
+# Every value here has a built-in default, so a missing key is safe.
+
+# Which phases run by default (each is also toggleable per scan).
+phases:
+  known_files: true
+  historical: true
+  crawl: true
+  swagger: true
+  dlisting: true
+  params: true
+
+# Bounded work budgets (keep runs polite and fast).
+limits:
+  historical_max_urls: 5000      # max URLs taken from Wayback/CDX per scan
+  historical_max_pages: 20       # max CDX pages fetched
+  history_start_year: 2016
+  sitemap_max_docs: 25           # sitemaps fetched per scan (incl. nested)
+  sitemap_max_urls: 3000         # URLs recorded from sitemaps
+  swagger_max_bases: 60          # origins probed for swagger/docs
+  dlisting_max_urls: 80          # URLs whose parent paths are probed
+  params_max_jobs: 20            # endpoints probed for hidden params
+  params_max_names: 40           # param names probed per endpoint
+
+# Known-file / well-known probes (GET only).
+common_files:
+  - /robots.txt
+  - /sitemap.xml
+  - /sitemap_index.xml
+  - /sitemap-index.xml
+  - /sitemap/sitemap.xml
+
+well_known_paths:
+  - /.well-known/security.txt
+  - /security.txt
+  - /.well-known/change-password
+  - /.well-known/openid-configuration
+  - /humans.txt
+
+# Swagger / OpenAPI / ReDoc probe paths.
+swagger_paths:
+  - /swagger
+  - /swagger/
+  - /swagger-ui
+  - /swagger-ui/
+  - /swagger-ui.html
+  - /swagger-ui/index.html
+  - /swagger/index.html
+  - /swagger.json
+  - /swagger.yaml
+  - /swagger/v1/swagger.json
+  - /swagger/v2/swagger.json
+  - /api/swagger
+  - /api/swagger.json
+  - /api/swagger-ui.html
+  - /api/docs
+  - /api/documentation
+  - /docs
+  - /docs/
+  - /documentation
+  - /openapi
+  - /openapi.json
+  - /openapi.yaml
+  - /openapi/v1
+  - /openapi/v2
+  - /openapi/v3
+  - /v1/swagger.json
+  - /v2/swagger.json
+  - /v3/swagger.json
+  - /v1/api-docs
+  - /v2/api-docs
+  - /v3/api-docs
+  - /api-docs
+  - /api-docs.json
+  - /api/v1/swagger.json
+  - /api/v2/swagger.json
+  - /api/v3/swagger.json
+  - /api/v1/api-docs
+  - /api/v2/api-docs
+  - /api/v3/api-docs
+  - /api/openapi.json
+  - /redoc
+  - /redoc/
+  - /api/redoc
+
+# Common directories probed (parent-path walking for directory listings uses
+# discovered URLs; these are extra high-signal seeds).
+common_directories:
+  - /admin
+  - /login
+  - /api
+  - /uploads
+  - /files
+  - /backup
+  - /backups
+  - /static
+  - /assets
+  - /images
+  - /downloads
+  - /.well-known
+  - /console
+  - /debug
+  - /internal
+  - /test
+  - /dev
+  - /staging
+
+# Static/asset extensions: recorded as endpoints but never fetched/crawled.
+static_extensions:
+  - .css
+  - .scss
+  - .sass
+  - .less
+  - .png
+  - .jpg
+  - .jpeg
+  - .gif
+  - .webp
+  - .svg
+  - .ico
+  - .bmp
+  - .tif
+  - .tiff
+  - .avif
+  - .woff
+  - .woff2
+  - .ttf
+  - .otf
+  - .eot
+  - .mp4
+  - .webm
+  - .mp3
+  - .wav
+  - .avi
+  - .mov
+  - .pdf
+  - .zip
+  - .gz
+  - .tar
+  - .rar
+  - .7z
+  - .apk
+  - .dmg
+  - .exe
+  - .msi
+  - .deb
+  - .rpm
+
+# Query keys stripped during URL normalization (analytics noise).
+tracking_params:
+  - utm_source
+  - utm_medium
+  - utm_campaign
+  - utm_term
+  - utm_content
+  - utm_id
+  - utm_cid
+  - fbclid
+  - gclid
+  - gclsrc
+  - dclid
+  - msclkid
+  - mc_cid
+  - mc_eid
+  - igshid
+  - ysclid
+  - _ga
+  - _gl
+  - ref
+
+# Interest scoring: keyword -> weight. Path/query segment matches add weight.
+scoring:
+  keywords:
+    admin: 6
+    administrator: 6
+    api: 3
+    graphql: 5
+    graphiql: 5
+    rest: 3
+    v1: 2
+    v2: 2
+    v3: 2
+    login: 4
+    signin: 4
+    sign-in: 4
+    logout: 2
+    auth: 4
+    oauth: 5
+    token: 5
+    register: 3
+    signup: 3
+    reset: 3
+    password: 5
+    account: 3
+    user: 2
+    upload: 5
+    file: 2
+    download: 3
+    export: 2
+    import: 2
+    backup: 5
+    config: 4
+    debug: 6
+    test: 2
+    internal: 5
+    private: 4
+    secret: 5
+    webhook: 3
+    callback: 3
+    redirect: 4
+    proxy: 4
+    gateway: 3
+    swagger: 5
+    openapi: 3
+    actuator: 6
+    metrics: 3
+    status: 1
+    health: 1
+    wp-admin: 6
+    phpmyadmin: 6
+    jenkins: 5
+    ".git": 6
+    ".env": 6
+    ".svn": 6
+    "server-status": 6
+  # Parameter names that suggest object references / dangerous inputs.
+  sensitive_params:
+    - id
+    - uid
+    - uuid
+    - user
+    - user_id
+    - userid
+    - account
+    - account_id
+    - org
+    - org_id
+    - tenant
+    - tenant_id
+    - role
+    - admin
+    - token
+    - api_key
+    - apikey
+    - secret
+    - password
+    - email
+    - url
+    - uri
+    - redirect
+    - redirect_uri
+    - next
+    - return
+    - file
+    - filename
+    - path
+    - dir
+    - template
+    - cmd
+    - command
+    - debug
+    - test

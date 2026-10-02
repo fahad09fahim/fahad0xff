@@ -1,0 +1,9 @@
+# Template for config/webhooks.yaml (copy to config/webhooks.yaml and fill in).
+#
+# Non-empty values here override .env and data/settings.json.
+
+# Program discovery / change / status notifications:
+programs_webhook_url: ""
+
+# Recon results (summary embed + attached report):
+recon_webhook_url: ""

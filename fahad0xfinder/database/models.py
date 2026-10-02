@@ -226,3 +226,224 @@ class NotificationRecord:
     discord_message_id: str = ""
     success: bool = False
     error: str = ""
+
+
+# Recon run status
+RECON_RUNNING = "RUNNING"
+RECON_COMPLETE = "COMPLETE"
+RECON_STOPPED = "STOPPED"
+RECON_ERROR = "ERROR"
+
+# Recon endpoint kinds
+RECON_KIND_PAGE = "page"
+RECON_KIND_API = "api"
+RECON_KIND_FORM = "form"
+RECON_KIND_JS = "js"
+RECON_KIND_CONFIG = "config"
+RECON_KIND_DOCUMENT = "document"
+RECON_KIND_ASSET = "asset"
+RECON_KIND_FRAME = "frame"
+RECON_KIND_OTHER = "other"
+
+
+@dataclass
+class ReconTarget:
+    id: int | None = None
+    name: str = ""
+    seed_url: str = ""
+    domain: str = ""
+    include_subdomains: bool = False
+    scope_hosts: list[str] = field(default_factory=list)
+    exclude_paths: list[str] = field(default_factory=list)
+    status: str = "ACTIVE"
+    requests_per_second: float | None = None  # None = use global default
+    max_concurrency: int | None = None
+    respect_robots: bool | None = None
+    max_depth: int | None = None
+    max_pages: int | None = None
+    created_at: str = ""
+    updated_at: str = ""
+    last_scan_at: str = ""
+    notes: str = ""
+    # Per-target Discord webhook override (empty = use the global webhook).
+    discord_webhook_url: str = ""
+
+    @property
+    def webhook_configured(self) -> bool:
+        return bool(self.discord_webhook_url.strip())
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "seed_url": self.seed_url,
+            "domain": self.domain,
+            "include_subdomains": self.include_subdomains,
+            "scope_hosts": self.scope_hosts,
+            "exclude_paths": self.exclude_paths,
+            "status": self.status,
+            "requests_per_second": self.requests_per_second,
+            "max_concurrency": self.max_concurrency,
+            "respect_robots": self.respect_robots,
+            "max_depth": self.max_depth,
+            "max_pages": self.max_pages,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "last_scan_at": self.last_scan_at,
+            "notes": self.notes,
+            "webhook_configured": self.webhook_configured,
+        }
+
+
+@dataclass
+class ReconRun:
+    id: int | None = None
+    target_id: int = 0
+    status: str = RECON_RUNNING
+    phase: str = ""
+    stats: dict[str, Any] = field(default_factory=dict)
+    started_at: str = ""
+    finished_at: str = ""
+    error: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "target_id": self.target_id,
+            "status": self.status,
+            "phase": self.phase,
+            "stats": self.stats,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "error": self.error,
+        }
+
+
+@dataclass
+class ReconEndpoint:
+    id: int | None = None
+    target_id: int = 0
+    run_id: int = 0
+    url: str = ""
+    method: str = "GET"
+    host: str = ""
+    path: str = ""
+    query: str = ""
+    signature: str = ""
+    source: str = ""
+    kind: str = RECON_KIND_OTHER
+    status_code: int = 0
+    content_type: str = ""
+    title: str = ""
+    size: int = 0
+    depth: int = 0
+    has_params: bool = False
+    param_names: list[str] = field(default_factory=list)
+    score: int = 0
+    reasons: list[str] = field(default_factory=list)
+    in_scope: bool = True
+    first_seen: str = ""
+    last_seen: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "target_id": self.target_id,
+            "run_id": self.run_id,
+            "url": self.url,
+            "method": self.method,
+            "host": self.host,
+            "path": self.path,
+            "query": self.query,
+            "signature": self.signature,
+            "source": self.source,
+            "kind": self.kind,
+            "status_code": self.status_code,
+            "content_type": self.content_type,
+            "title": self.title,
+            "size": self.size,
+            "depth": self.depth,
+            "has_params": self.has_params,
+            "param_names": self.param_names,
+            "score": self.score,
+            "reasons": self.reasons,
+            "in_scope": self.in_scope,
+            "first_seen": self.first_seen,
+            "last_seen": self.last_seen,
+        }
+
+
+@dataclass
+class ReconParam:
+    id: int | None = None
+    target_id: int = 0
+    endpoint_id: int = 0
+    name: str = ""
+    location: str = "query"  # query | body | path
+    source: str = ""
+    confidence: str = "LOW"
+    sample_value: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "target_id": self.target_id,
+            "endpoint_id": self.endpoint_id,
+            "name": self.name,
+            "location": self.location,
+            "source": self.source,
+            "confidence": self.confidence,
+            "sample_value": self.sample_value,
+        }
+
+
+@dataclass
+class ReconFinding:
+    id: int | None = None
+    target_id: int = 0
+    run_id: int = 0
+    type: str = ""
+    severity: str = "info"
+    pattern: str = ""
+    value: str = ""  # redacted for secrets
+    url: str = ""
+    source: str = ""
+    note: str = ""
+    created_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "target_id": self.target_id,
+            "run_id": self.run_id,
+            "type": self.type,
+            "severity": self.severity,
+            "pattern": self.pattern,
+            "value": self.value,
+            "url": self.url,
+            "source": self.source,
+            "note": self.note,
+            "created_at": self.created_at,
+        }
+
+
+@dataclass
+class ReconSchema:
+    id: int | None = None
+    target_id: int = 0
+    url: str = ""
+    spec_kind: str = ""
+    title: str = ""
+    paths_count: int = 0
+    fetched_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "target_id": self.target_id,
+            "url": self.url,
+            "spec_kind": self.spec_kind,
+            "title": self.title,
+            "paths_count": self.paths_count,
+            "fetched_at": self.fetched_at,
+        }

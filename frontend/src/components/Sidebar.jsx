@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Settings,
   ShieldCheck,
+  Crosshair,
 } from 'lucide-react'
 
 const NAV = [
@@ -15,6 +16,7 @@ const NAV = [
   { to: '/platform', label: 'Platforms', icon: Globe },
   { to: '/programs', label: 'Programs', icon: Database },
   { to: '/discovery', label: 'Discovery', icon: Radar },
+  { to: '/recon', label: 'Recon', icon: Crosshair },
   { to: '/changes', label: 'New & Changes', icon: GitCompareArrows },
   { to: '/review', label: 'Review Queue', icon: ClipboardCheck },
   { to: '/settings', label: 'Settings', icon: Settings },

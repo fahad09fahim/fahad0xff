@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ExternalLink, ArrowLeft, ShieldCheck, Mail, FileText } from 'lucide-react'
 import { api } from '../api.js'
-import { Spinner, Badge, hostingBadge, statusBadge, confidenceBadge } from '../components/ui.jsx'
+import { Spinner, Badge, hostingBadge, statusBadge, confidenceBadge, formatDateTime } from '../components/ui.jsx'
 
 function Field({ label, value, mono = false }) {
   return (
@@ -84,9 +84,9 @@ export default function ProgramDetail() {
           <Field label="Updated date" value={p.program_updated_date} mono />
           <Field label="Eligibility" value={p.eligibility_summary} />
           <Field label="Disclosure / policy" value={p.policy_summary} />
-          <Field label="First seen" value={p.first_seen} mono />
-          <Field label="Last seen" value={p.last_seen} mono />
-          <Field label="Last verified" value={p.last_verified} mono />
+          <Field label="First seen" value={formatDateTime(p.first_seen)} mono />
+          <Field label="Last seen" value={formatDateTime(p.last_seen)} mono />
+          <Field label="Last verified" value={formatDateTime(p.last_verified)} mono />
         </dl>
 
         <div className="mt-5">
@@ -137,7 +137,7 @@ export default function ProgramDetail() {
               {data.sources.map((s, i) => (
                 <li key={i} className="flex items-center justify-between text-sm">
                   <span className="text-slate-300 capitalize">{s.source}</span>
-                  <span className="text-xs text-slate-500 mono truncate ml-2">{s.first_seen?.slice(0, 10)}</span>
+                  <span className="text-xs text-slate-500 mono truncate ml-2">{formatDateTime(s.first_seen)}</span>
                 </li>
               ))}
             </ul>
@@ -153,7 +153,7 @@ export default function ProgramDetail() {
                 <li key={c.id} className="text-sm">
                   <span className="text-slate-300">{c.field.replace(/_/g, ' ')}</span>
                   <span className="text-slate-500 ml-2">{c.previous_value} → {c.current_value}</span>
-                  <span className="text-xs text-slate-600 block">{c.detected_at?.slice(0, 10)}</span>
+                  <span className="text-xs text-slate-600 block">{formatDateTime(c.detected_at)}</span>
                 </li>
               ))}
             </ul>

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { Play, Square, RefreshCw, Radar, Loader2 } from 'lucide-react'
 import { api } from '../api.js'
-import { Spinner, Badge, EmptyState, useToast } from '../components/ui.jsx'
+import { Spinner, Badge, EmptyState, useToast, formatDateTime } from '../components/ui.jsx'
 
 const STAGES = {
   idle: 'Idle',
@@ -150,9 +150,9 @@ export default function Discovery() {
             {runs.map((r) => (
               <li key={r.id} className="py-3 flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-slate-200 mono">{r.started_at?.replace('T', ' ').slice(0, 16) || '—'}</p>
+                  <p className="text-sm text-slate-200 mono">{formatDateTime(r.started_at)}</p>
                   <p className="text-xs text-slate-500">
-                    {r.finished_at ? `Finished ${r.finished_at.replace('T', ' ').slice(0, 16)}` : 'In progress'}
+                    {r.finished_at ? `Finished ${formatDateTime(r.finished_at)}` : 'In progress'}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

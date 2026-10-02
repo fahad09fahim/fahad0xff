@@ -13,6 +13,12 @@ from .models import (
     NotificationRecord,
     Program,
     ProgramChange,
+    ReconEndpoint,
+    ReconFinding,
+    ReconParam,
+    ReconRun,
+    ReconSchema,
+    ReconTarget,
 )
 
 _SCHEMA = """
@@ -105,6 +111,109 @@ CREATE TABLE IF NOT EXISTS discovery_runs (
     stats TEXT NOT NULL DEFAULT '{}',
     error TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS recon_targets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT '',
+    seed_url TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    include_subdomains INTEGER NOT NULL DEFAULT 0,
+    scope_hosts TEXT NOT NULL DEFAULT '[]',
+    exclude_paths TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    requests_per_second REAL,
+    max_concurrency INTEGER,
+    respect_robots INTEGER,
+    max_depth INTEGER,
+    max_pages INTEGER,
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '',
+    last_scan_at TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    discord_webhook_url TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_targets_domain ON recon_targets(domain);
+
+CREATE TABLE IF NOT EXISTS recon_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'RUNNING',
+    phase TEXT NOT NULL DEFAULT '',
+    stats TEXT NOT NULL DEFAULT '{}',
+    started_at TEXT NOT NULL DEFAULT '',
+    finished_at TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_runs_target ON recon_runs(target_id);
+
+CREATE TABLE IF NOT EXISTS recon_endpoints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    run_id INTEGER NOT NULL DEFAULT 0,
+    url TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL DEFAULT 'GET',
+    host TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    query TEXT NOT NULL DEFAULT '',
+    signature TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'other',
+    status_code INTEGER NOT NULL DEFAULT 0,
+    content_type TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    depth INTEGER NOT NULL DEFAULT 0,
+    has_params INTEGER NOT NULL DEFAULT 0,
+    param_names TEXT NOT NULL DEFAULT '[]',
+    score INTEGER NOT NULL DEFAULT 0,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    in_scope INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL DEFAULT '',
+    last_seen TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_endpoints_target ON recon_endpoints(target_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recon_endpoints_sig ON recon_endpoints(target_id, signature);
+
+CREATE TABLE IF NOT EXISTS recon_params (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    endpoint_id INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT 'query',
+    source TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'LOW',
+    sample_value TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_params_target ON recon_params(target_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recon_params_unique ON recon_params(target_id, name, location);
+
+CREATE TABLE IF NOT EXISTS recon_findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    run_id INTEGER NOT NULL DEFAULT 0,
+    type TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT 'info',
+    pattern TEXT NOT NULL DEFAULT '',
+    value TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_findings_target ON recon_findings(target_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recon_findings_unique ON recon_findings(target_id, type, pattern, value);
+
+CREATE TABLE IF NOT EXISTS recon_schemas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    spec_kind TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    paths_count INTEGER NOT NULL DEFAULT 0,
+    fetched_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_recon_schemas_target ON recon_schemas(target_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recon_schemas_unique ON recon_schemas(target_id, url);
 """
 
 
@@ -139,6 +248,9 @@ class Database:
         for column, ddl in additions.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE programs ADD COLUMN {column} {ddl}")
+        recon_existing = {r[1] for r in conn.execute("PRAGMA table_info(recon_targets)")}
+        if recon_existing and "discord_webhook_url" not in recon_existing:
+            conn.execute("ALTER TABLE recon_targets ADD COLUMN discord_webhook_url TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
     # ------------------------------------------------------------------ programs
@@ -597,11 +709,566 @@ class Database:
             "rejected": rejected,
         }
 
+    # ------------------------------------------------------------------ recon
+    @staticmethod
+    def _json_list(value: Any) -> str:
+        if isinstance(value, list):
+            return json.dumps(value)
+        if isinstance(value, str) and value:
+            return value
+        return "[]"
+
+    @staticmethod
+    def _load_list(value: Any) -> list:
+        if not value:
+            return []
+        if isinstance(value, list):
+            return value
+        try:
+            data = json.loads(value)
+            return data if isinstance(data, list) else []
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+    @staticmethod
+    def _row_to_recon_target(row: sqlite3.Row) -> ReconTarget:
+        return ReconTarget(
+            id=row["id"], name=row["name"], seed_url=row["seed_url"], domain=row["domain"],
+            include_subdomains=bool(row["include_subdomains"]),
+            scope_hosts=Database._load_list(row["scope_hosts"]),
+            exclude_paths=Database._load_list(row["exclude_paths"]),
+            status=row["status"],
+            requests_per_second=row["requests_per_second"],
+            max_concurrency=row["max_concurrency"],
+            respect_robots=None if row["respect_robots"] is None else bool(row["respect_robots"]),
+            max_depth=row["max_depth"], max_pages=row["max_pages"],
+            created_at=row["created_at"], updated_at=row["updated_at"],
+            last_scan_at=row["last_scan_at"], notes=row["notes"],
+            discord_webhook_url=row["discord_webhook_url"],
+        )
+
+    def create_recon_target(self, target: ReconTarget) -> int:
+        now = _now()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """INSERT INTO recon_targets (
+                    name, seed_url, domain, include_subdomains, scope_hosts, exclude_paths,
+                    status, requests_per_second, max_concurrency, respect_robots, max_depth,
+                    max_pages, created_at, updated_at, last_scan_at, notes, discord_webhook_url
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    target.name, target.seed_url, target.domain,
+                    int(target.include_subdomains), self._json_list(target.scope_hosts),
+                    self._json_list(target.exclude_paths), target.status or "ACTIVE",
+                    target.requests_per_second, target.max_concurrency,
+                    None if target.respect_robots is None else int(target.respect_robots),
+                    target.max_depth, target.max_pages,
+                    target.created_at or now, target.updated_at or now,
+                    target.last_scan_at, target.notes, target.discord_webhook_url or "",
+                ),
+            )
+            conn.commit()
+            return cur.lastrowid
+
+    def update_recon_target(self, target: ReconTarget) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE recon_targets SET
+                    name=?, seed_url=?, domain=?, include_subdomains=?, scope_hosts=?,
+                    exclude_paths=?, status=?, requests_per_second=?, max_concurrency=?,
+                    respect_robots=?, max_depth=?, max_pages=?, updated_at=?, notes=?, discord_webhook_url=?
+                WHERE id=?""",
+                (
+                    target.name, target.seed_url, target.domain,
+                    int(target.include_subdomains), self._json_list(target.scope_hosts),
+                    self._json_list(target.exclude_paths), target.status,
+                    target.requests_per_second, target.max_concurrency,
+                    None if target.respect_robots is None else int(target.respect_robots),
+                    target.max_depth, target.max_pages, _now(), target.notes,
+                    target.discord_webhook_url or "", target.id,
+                ),
+            )
+            conn.commit()
+
+    def set_recon_target_webhook(self, target_id: int, webhook_url: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE recon_targets SET discord_webhook_url=?, updated_at=? WHERE id=?",
+                (webhook_url or "", _now(), target_id),
+            )
+            conn.commit()
+
+    def set_recon_target_limits(self, target_id: int, requests_per_second: float | None, max_concurrency: int | None) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE recon_targets SET requests_per_second=?, max_concurrency=?, updated_at=? WHERE id=?",
+                (requests_per_second, max_concurrency, _now(), target_id),
+            )
+            conn.commit()
+
+    def touch_recon_target_scan(self, target_id: int) -> None:
+        now = _now()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE recon_targets SET last_scan_at=?, updated_at=? WHERE id=?",
+                (now, now, target_id),
+            )
+            conn.commit()
+
+    def get_recon_target(self, target_id: int) -> ReconTarget | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM recon_targets WHERE id=?", (target_id,)).fetchone()
+        return self._row_to_recon_target(row) if row else None
+
+    def list_recon_targets(self, limit: int = 200) -> list[ReconTarget]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM recon_targets ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._row_to_recon_target(r) for r in rows]
+
+    def count_recon_targets(self) -> int:
+        with self._connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM recon_targets").fetchone()[0]
+
+    def delete_recon_target(self, target_id: int) -> None:
+        with self._connect() as conn:
+            for table in ("recon_endpoints", "recon_params", "recon_findings", "recon_schemas", "recon_runs"):
+                conn.execute(f"DELETE FROM {table} WHERE target_id=?", (target_id,))
+            conn.execute("DELETE FROM recon_targets WHERE id=?", (target_id,))
+            conn.commit()
+
+    # ------------------------------------------------------------------ recon runs
+    @staticmethod
+    def _row_to_recon_run(row: sqlite3.Row) -> ReconRun:
+        try:
+            stats = json.loads(row["stats"]) if row["stats"] else {}
+        except json.JSONDecodeError:
+            stats = {}
+        return ReconRun(
+            id=row["id"], target_id=row["target_id"], status=row["status"],
+            phase=row["phase"], stats=stats, started_at=row["started_at"],
+            finished_at=row["finished_at"], error=row["error"],
+        )
+
+    def start_recon_run(self, target_id: int) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO recon_runs (target_id, status, started_at) VALUES (?, 'RUNNING', ?)",
+                (target_id, _now()),
+            )
+            conn.commit()
+            return cur.lastrowid
+
+    def set_recon_run_phase(self, run_id: int, phase: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE recon_runs SET phase=? WHERE id=?", (phase, run_id))
+            conn.commit()
+
+    def finish_recon_run(self, run_id: int, status: str, stats: dict[str, Any] | None = None, error: str = "") -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE recon_runs SET finished_at=?, status=?, stats=?, error=? WHERE id=?",
+                (_now(), status, json.dumps(stats or {}), error, run_id),
+            )
+            conn.commit()
+
+    def get_recon_run(self, run_id: int) -> ReconRun | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM recon_runs WHERE id=?", (run_id,)).fetchone()
+        return self._row_to_recon_run(row) if row else None
+
+    def list_recon_runs(self, target_id: int | None = None, limit: int = 50) -> list[ReconRun]:
+        if target_id is not None:
+            query, params = "SELECT * FROM recon_runs WHERE target_id=? ORDER BY id DESC LIMIT ?", (target_id, limit)
+        else:
+            query, params = "SELECT * FROM recon_runs ORDER BY id DESC LIMIT ?", (limit,)
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [self._row_to_recon_run(r) for r in rows]
+
+    def latest_recon_run(self, target_id: int) -> ReconRun | None:
+        runs = self.list_recon_runs(target_id=target_id, limit=1)
+        return runs[0] if runs else None
+
+    # ------------------------------------------------------------------ recon endpoints
+    def upsert_recon_endpoints(self, endpoints: list[ReconEndpoint]) -> int:
+        """Insert new endpoints and refresh existing ones (unique by target+signature).
+        Returns the number of newly inserted rows."""
+        endpoints = [e for e in endpoints if e.signature]
+        if not endpoints:
+            return 0
+        target_id = endpoints[0].target_id
+        with self._connect() as conn:
+            before = conn.execute(
+                "SELECT COUNT(*) FROM recon_endpoints WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+            conn.executemany(
+                """INSERT INTO recon_endpoints (
+                    target_id, run_id, url, method, host, path, query, signature, source,
+                    kind, status_code, content_type, title, size, depth, has_params,
+                    param_names, score, reasons, in_scope, first_seen, last_seen
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(target_id, signature) DO UPDATE SET
+                    run_id=excluded.run_id,
+                    url=excluded.url,
+                    source=excluded.source,
+                    kind=excluded.kind,
+                    status_code=CASE WHEN excluded.status_code>0 THEN excluded.status_code ELSE recon_endpoints.status_code END,
+                    content_type=CASE WHEN excluded.content_type!='' THEN excluded.content_type ELSE recon_endpoints.content_type END,
+                    title=CASE WHEN excluded.title!='' THEN excluded.title ELSE recon_endpoints.title END,
+                    size=CASE WHEN excluded.size>0 THEN excluded.size ELSE recon_endpoints.size END,
+                    depth=MIN(recon_endpoints.depth, excluded.depth),
+                    has_params=MAX(recon_endpoints.has_params, excluded.has_params),
+                    param_names=excluded.param_names,
+                    score=MAX(recon_endpoints.score, excluded.score),
+                    reasons=excluded.reasons,
+                    in_scope=excluded.in_scope,
+                    last_seen=excluded.last_seen""",
+                [
+                    (
+                        e.target_id, e.run_id, e.url, e.method, e.host, e.path, e.query,
+                        e.signature, e.source, e.kind, e.status_code, e.content_type,
+                        e.title, e.size, e.depth, int(e.has_params),
+                        self._json_list(e.param_names), e.score, self._json_list(e.reasons),
+                        int(e.in_scope), e.first_seen or _now(), e.last_seen or _now(),
+                    )
+                    for e in endpoints
+                ],
+            )
+            conn.commit()
+            after = conn.execute(
+                "SELECT COUNT(*) FROM recon_endpoints WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+        return after - before
+
+    @staticmethod
+    def _recon_endpoint_where(
+        target_id: int,
+        kind: str | None,
+        source: str | None,
+        scope: str | None,
+        min_score: int,
+        has_params: bool | None,
+        search: str | None,
+    ) -> tuple[list[str], list[Any]]:
+        where = ["target_id = ?"]
+        params: list[Any] = [target_id]
+        if kind:
+            where.append("kind = ?")
+            params.append(kind)
+        if source:
+            where.append("source = ?")
+            params.append(source)
+        if scope == "external":
+            where.append("in_scope = 0")
+        elif scope == "internal":
+            where.append("in_scope = 1")
+        if min_score:
+            where.append("score >= ?")
+            params.append(min_score)
+        if has_params is not None:
+            where.append("has_params = ?")
+            params.append(int(has_params))
+        if search:
+            where.append("(url LIKE ? OR path LIKE ? OR reasons LIKE ?)")
+            like = f"%{search}%"
+            params.extend([like, like, like])
+        return where, params
+
+    def list_recon_endpoints(
+        self,
+        target_id: int,
+        kind: str | None = None,
+        source: str | None = None,
+        scope: str | None = None,
+        min_score: int = 0,
+        has_params: bool | None = None,
+        search: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[ReconEndpoint]:
+        where, params = self._recon_endpoint_where(target_id, kind, source, scope, min_score, has_params, search)
+        params.extend([limit, offset])
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM recon_endpoints WHERE {' AND '.join(where)} "
+                "ORDER BY score DESC, id ASC LIMIT ? OFFSET ?",
+                params,
+            ).fetchall()
+        return [self._row_to_recon_endpoint(r) for r in rows]
+
+    def count_recon_endpoints(
+        self,
+        target_id: int,
+        kind: str | None = None,
+        source: str | None = None,
+        scope: str | None = None,
+        min_score: int = 0,
+        has_params: bool | None = None,
+        search: str | None = None,
+    ) -> int:
+        where, params = self._recon_endpoint_where(target_id, kind, source, scope, min_score, has_params, search)
+        with self._connect() as conn:
+            return conn.execute(
+                f"SELECT COUNT(*) FROM recon_endpoints WHERE {' AND '.join(where)}", params
+            ).fetchone()[0]
+
+    @staticmethod
+    def _row_to_recon_endpoint(row: sqlite3.Row) -> ReconEndpoint:
+        return ReconEndpoint(
+            id=row["id"], target_id=row["target_id"], run_id=row["run_id"], url=row["url"],
+            method=row["method"], host=row["host"], path=row["path"], query=row["query"],
+            signature=row["signature"], source=row["source"], kind=row["kind"],
+            status_code=row["status_code"], content_type=row["content_type"], title=row["title"],
+            size=row["size"], depth=row["depth"], has_params=bool(row["has_params"]),
+            param_names=Database._load_list(row["param_names"]), score=row["score"],
+            reasons=Database._load_list(row["reasons"]), in_scope=bool(row["in_scope"]),
+            first_seen=row["first_seen"], last_seen=row["last_seen"],
+        )
+
+    def recon_endpoint_summary(self, target_id: int) -> dict[str, Any]:
+        with self._connect() as conn:
+            kinds = {
+                r["kind"]: r["n"]
+                for r in conn.execute(
+                    "SELECT kind, COUNT(*) AS n FROM recon_endpoints WHERE target_id=? GROUP BY kind",
+                    (target_id,),
+                ).fetchall()
+            }
+            sources = {
+                r["source"]: r["n"]
+                for r in conn.execute(
+                    "SELECT source, COUNT(*) AS n FROM recon_endpoints WHERE target_id=? GROUP BY source",
+                    (target_id,),
+                ).fetchall()
+            }
+            total = conn.execute(
+                "SELECT COUNT(*) FROM recon_endpoints WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+            interesting = conn.execute(
+                "SELECT COUNT(*) FROM recon_endpoints WHERE target_id=? AND score>=8", (target_id,)
+            ).fetchone()[0]
+            params = conn.execute(
+                "SELECT COUNT(DISTINCT name) FROM recon_params WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+        return {"total": total, "interesting": interesting, "params": params, "by_kind": kinds, "by_source": sources}
+
+    def recon_target_summaries(self) -> list[dict[str, Any]]:
+        """Per-target result counts for the recon overview."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT t.id, t.name, t.domain, t.seed_url, t.last_scan_at,
+                    (SELECT COUNT(*) FROM recon_endpoints e WHERE e.target_id=t.id) AS endpoints,
+                    (SELECT COUNT(*) FROM recon_findings f WHERE f.target_id=t.id) AS findings,
+                    (SELECT COUNT(*) FROM recon_params p WHERE p.target_id=t.id) AS params
+                FROM recon_targets t ORDER BY t.id DESC"""
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def recent_recon_findings(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Recent findings across all targets, most severe first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT f.*, t.name AS target_name, t.domain AS target_domain
+                FROM recon_findings f LEFT JOIN recon_targets t ON t.id = f.target_id
+                ORDER BY CASE f.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+                         f.id DESC
+                LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------ recon params
+    def upsert_recon_params(self, params: list[ReconParam]) -> int:
+        params = [p for p in params if p.name]
+        if not params:
+            return 0
+        target_id = params[0].target_id
+        with self._connect() as conn:
+            before = conn.execute(
+                "SELECT COUNT(*) FROM recon_params WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+            conn.executemany(
+                """INSERT INTO recon_params (target_id, endpoint_id, name, location, source, confidence, sample_value)
+                VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT(target_id, name, location) DO UPDATE SET
+                    source=excluded.source,
+                    confidence=excluded.confidence,
+                    sample_value=CASE WHEN excluded.sample_value!='' THEN excluded.sample_value ELSE recon_params.sample_value END""",
+                [
+                    (p.target_id, p.endpoint_id, p.name, p.location, p.source, p.confidence, p.sample_value)
+                    for p in params
+                ],
+            )
+            conn.commit()
+            after = conn.execute(
+                "SELECT COUNT(*) FROM recon_params WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+        return after - before
+
+    def list_recon_params(
+        self,
+        target_id: int,
+        location: str | None = None,
+        search: str | None = None,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> list[ReconParam]:
+        where = ["target_id = ?"]
+        params: list[Any] = [target_id]
+        if location:
+            where.append("location = ?")
+            params.append(location)
+        if search:
+            where.append("name LIKE ?")
+            params.append(f"%{search}%")
+        params.extend([limit, offset])
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM recon_params WHERE {' AND '.join(where)} ORDER BY name ASC LIMIT ? OFFSET ?",
+                params,
+            ).fetchall()
+        return [
+            ReconParam(
+                id=r["id"], target_id=r["target_id"], endpoint_id=r["endpoint_id"],
+                name=r["name"], location=r["location"], source=r["source"],
+                confidence=r["confidence"], sample_value=r["sample_value"],
+            )
+            for r in rows
+        ]
+
+    def count_recon_params(self, target_id: int) -> int:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM recon_params WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+
+    # ------------------------------------------------------------------ recon findings
+    def add_recon_findings(self, findings: list[ReconFinding]) -> int:
+        findings = [f for f in findings if f.type and f.value]
+        if not findings:
+            return 0
+        target_id = findings[0].target_id
+        with self._connect() as conn:
+            before = conn.execute(
+                "SELECT COUNT(*) FROM recon_findings WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+            conn.executemany(
+                """INSERT OR IGNORE INTO recon_findings (
+                    target_id, run_id, type, severity, pattern, value, url, source, note, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [
+                    (
+                        f.target_id, f.run_id, f.type, f.severity, f.pattern, f.value,
+                        f.url, f.source, f.note, f.created_at or _now(),
+                    )
+                    for f in findings
+                ],
+            )
+            conn.commit()
+            after = conn.execute(
+                "SELECT COUNT(*) FROM recon_findings WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+        return after - before
+
+    def list_recon_findings(
+        self,
+        target_id: int,
+        type: str | None = None,
+        severity: str | None = None,
+        search: str | None = None,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> list[ReconFinding]:
+        where = ["target_id = ?"]
+        params: list[Any] = [target_id]
+        if type:
+            where.append("type = ?")
+            params.append(type)
+        if severity:
+            where.append("severity = ?")
+            params.append(severity)
+        if search:
+            where.append("(value LIKE ? OR url LIKE ? OR pattern LIKE ?)")
+            like = f"%{search}%"
+            params.extend([like, like, like])
+        params.extend([limit, offset])
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""SELECT * FROM recon_findings WHERE {' AND '.join(where)}
+                ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, id DESC
+                LIMIT ? OFFSET ?""",
+                params,
+            ).fetchall()
+        return [
+            ReconFinding(
+                id=r["id"], target_id=r["target_id"], run_id=r["run_id"], type=r["type"],
+                severity=r["severity"], pattern=r["pattern"], value=r["value"], url=r["url"],
+                source=r["source"], note=r["note"], created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    def count_recon_findings(self, target_id: int) -> int:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM recon_findings WHERE target_id=?", (target_id,)
+            ).fetchone()[0]
+
+    def recon_finding_summary(self, target_id: int) -> dict[str, Any]:
+        with self._connect() as conn:
+            by_type = {
+                r["type"]: r["n"]
+                for r in conn.execute(
+                    "SELECT type, COUNT(*) AS n FROM recon_findings WHERE target_id=? GROUP BY type",
+                    (target_id,),
+                ).fetchall()
+            }
+            by_severity = {
+                r["severity"]: r["n"]
+                for r in conn.execute(
+                    "SELECT severity, COUNT(*) AS n FROM recon_findings WHERE target_id=? GROUP BY severity",
+                    (target_id,),
+                ).fetchall()
+            }
+        return {"by_type": by_type, "by_severity": by_severity}
+
+    # ------------------------------------------------------------------ recon schemas
+    def upsert_recon_schema(self, schema: ReconSchema) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO recon_schemas (target_id, url, spec_kind, title, paths_count, fetched_at)
+                VALUES (?,?,?,?,?,?)
+                ON CONFLICT(target_id, url) DO UPDATE SET
+                    spec_kind=excluded.spec_kind, title=excluded.title,
+                    paths_count=excluded.paths_count, fetched_at=excluded.fetched_at""",
+                (
+                    schema.target_id, schema.url, schema.spec_kind, schema.title,
+                    schema.paths_count, schema.fetched_at or _now(),
+                ),
+            )
+            conn.commit()
+
+    def list_recon_schemas(self, target_id: int, limit: int = 200) -> list[ReconSchema]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM recon_schemas WHERE target_id=? ORDER BY id DESC LIMIT ?",
+                (target_id, limit),
+            ).fetchall()
+        return [
+            ReconSchema(
+                id=r["id"], target_id=r["target_id"], url=r["url"], spec_kind=r["spec_kind"],
+                title=r["title"], paths_count=r["paths_count"], fetched_at=r["fetched_at"],
+            )
+            for r in rows
+        ]
+
 
 def _now() -> str:
-    from datetime import datetime, timezone
+    from ..utils.timeutil import now_iso
 
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return now_iso()
 
 
 def _serialize(value: Any) -> str:

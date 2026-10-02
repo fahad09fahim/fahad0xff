@@ -55,6 +55,29 @@ function Toast({ toast }) {
 
 export const useToast = () => useContext(ToastContext)
 
+// All timestamps are displayed in Bangladesh local time (Asia/Dhaka).
+const BD = 'Asia/Dhaka'
+
+export function formatDateTime(ts) {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return ts
+  const s = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: BD,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).format(d)
+  return `${s} BD`
+}
+
+export function formatDate(ts) {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return ts
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: BD }).format(d)
+}
+
 export function Spinner({ className = 'w-6 h-6' }) {
   return (
     <svg className={`animate-spin text-accent-cyan ${className}`} viewBox="0 0 24 24" fill="none">

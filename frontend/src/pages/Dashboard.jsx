@@ -10,10 +10,11 @@ import {
   Radar,
   MessageSquare,
   Clock,
+  Crosshair,
 } from 'lucide-react'
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { api } from '../api.js'
-import { StatCard, Spinner, Badge, EmptyState } from '../components/ui.jsx'
+import { StatCard, Spinner, Badge, EmptyState, formatDateTime, formatDate } from '../components/ui.jsx'
 
 const HOSTING_COLORS = { SELF_HOSTED: '#22c55e', THIRD_PARTY: '#f59e0b', UNKNOWN: '#64748b' }
 const REWARD_COLORS = { PAID: '#22c55e', VDP: '#3b82f6', HALL_OF_FAME: '#a78bfa', SWAG: '#22d3ee', NONE: '#64748b', UNKNOWN: '#475569' }
@@ -22,6 +23,7 @@ export default function Dashboard() {
   const [status, setStatus] = useState(null)
   const [changes, setChanges] = useState([])
   const [programs, setPrograms] = useState([])
+  const [recon, setRecon] = useState(null)
   const [loading, setLoading] = useState(true)
 
   async function load() {
@@ -38,6 +40,11 @@ export default function Dashboard() {
       console.error(e)
     } finally {
       setLoading(false)
+    }
+    try {
+      setRecon(await api.reconOverview())
+    } catch (e) {
+      console.error(e)
     }
   }
 
@@ -102,10 +109,48 @@ export default function Dashboard() {
         <StatCard label="Rejected" value={stats.rejected ?? 0} icon={XCircle} tone="red" />
         <StatCard
           label="Last discovery"
-          value={status?.last_discovery ? status.last_discovery.slice(0, 10) : '—'}
+          value={status?.last_discovery ? formatDate(status.last_discovery) : '—'}
+          sub={status?.last_discovery ? formatDateTime(status.last_discovery) : null}
           icon={Clock}
           tone="blue"
         />
+      </div>
+
+      {/* Recon overview */}
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-semibold text-slate-200 flex items-center gap-2">
+            <Crosshair className="w-4 h-4 text-accent-cyan" /> Recon
+          </h3>
+          <div className="flex items-center gap-2">
+            {recon?.running && <Badge tone="green"><Radar className="w-3 h-3 mr-1" /> scanning</Badge>}
+            <Link to="/recon" className="text-xs text-accent-cyan hover:underline">Open recon</Link>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <MiniStat label="Targets" value={recon?.totals?.targets ?? 0} />
+          <MiniStat label="Endpoints" value={recon?.totals?.endpoints ?? 0} />
+          <MiniStat label="Params" value={recon?.totals?.params ?? 0} />
+          <MiniStat label="Findings" value={recon?.totals?.findings ?? 0} />
+        </div>
+        {recon?.recent_findings?.length ? (
+          <ul className="divide-y divide-base-700">
+            {recon.recent_findings.slice(0, 6).map((f) => (
+              <li key={f.id} className="py-2 flex items-center justify-between gap-3">
+                <div className="min-w-0 flex items-center gap-2">
+                  <Badge tone={severityTone(f.severity)}>{f.severity}</Badge>
+                  <span className="text-sm text-slate-300 truncate">{f.type}/{f.pattern}</span>
+                  <span className="text-xs mono text-slate-500 truncate hidden md:inline">{f.value}</span>
+                </div>
+                <span className="text-xs text-slate-500 mono truncate max-w-[180px] shrink-0">
+                  {f.target_name || f.target_domain || ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="No recon results yet" sub="Add a target under Recon and run a scan — endpoints, findings and the manual-hunt brief appear there." />
+        )}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -184,4 +229,17 @@ export default function Dashboard() {
       </div>
     </div>
   )
+}
+
+function MiniStat({ label, value }) {
+  return (
+    <div className="rounded-lg bg-base-900 border border-base-700 p-3">
+      <p className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">{label}</p>
+      <p className="text-xl font-bold text-slate-100 mt-1">{value ?? 0}</p>
+    </div>
+  )
+}
+
+function severityTone(severity) {
+  return { high: 'red', medium: 'amber', low: 'cyan', info: 'slate' }[severity] || 'slate'
 }

@@ -47,3 +47,25 @@ sources:
   security_txt: true
   # Third-party platform datasets (HackerOne/Bugcrowd/Intigriti/YesWeHack).
   datasets: true
+
+# Yandex advanced-search dorks, run against the Yandex provider only.
+#
+# Operators (from Yandex's query language): mime:, lang:, domain:, date:,
+# plus phrase/exact operators.  {recent:N} expands to a Yandex date range
+# covering the last N days, so dorks surface newly-added or recently-changed
+# bounty program pages (matching the tool's "new launches / updates" focus).
+dorks:
+  # English
+  - '"bug bounty" "reward" lang:en mime:html'
+  - '"bug bounty program" "reward" lang:en'
+  - '"vulnerability reward program" lang:en'
+  - '"responsible disclosure" "reward" lang:en'
+  - '"security researchers" "bounty" lang:en mime:html'
+  - '"bug bounty" "reward" lang:en {recent:45}'
+  - '"security.txt" "bug bounty" lang:en'
+  # Russian (Yandex has the deepest Russian-language coverage)
+  - '"bug bounty" "вознаграждение" domain:ru'
+  - '"программа вознаграждения за уязвимости"'
+  - '"вознаграждение за уязвимости" domain:ru'
+  - '"ответственное раскрытие уязвимостей"'
+  - '"программа bug bounty" lang:ru {recent:60}'

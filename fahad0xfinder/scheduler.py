@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from .config import Settings
+from .utils.timeutil import now_bd
 
 logger = logging.getLogger("fahad0xfinder.scheduler")
 
@@ -52,7 +53,7 @@ class Scheduler:
         logger.info("Scheduler started")
         while not self._stop.is_set():
             hours = self.interval_hours()
-            now = datetime.now(timezone.utc)
+            now = now_bd()
             with self._lock:
                 if hours <= 0:
                     self.next_run = None

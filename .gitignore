@@ -17,6 +17,9 @@ data/*.db-wal
 data/*.db-shm
 data/settings.json
 
+# Webhook secrets (manual config; use config/webhooks.example.yaml as a template)
+config/webhooks.yaml
+
 # Logs
 logs/
 

@@ -44,7 +44,9 @@ _REWARD_LABELS = {"minimum_reward": "Minimum reward", "maximum_reward": "Maximum
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    from ..utils.timeutil import now_iso
+
+    return now_iso()
 
 
 def _format_value(field: str, value) -> str:

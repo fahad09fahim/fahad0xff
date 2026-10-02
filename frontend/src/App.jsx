@@ -6,6 +6,8 @@ import Platform from './pages/Platform.jsx'
 import Programs from './pages/Programs.jsx'
 import ProgramDetail from './pages/ProgramDetail.jsx'
 import Discovery from './pages/Discovery.jsx'
+import ReconTargets from './pages/ReconTargets.jsx'
+import ReconTarget from './pages/ReconTarget.jsx'
 import Changes from './pages/Changes.jsx'
 import Review from './pages/Review.jsx'
 import Settings from './pages/Settings.jsx'
@@ -22,6 +24,8 @@ export default function App() {
             <Route path="/programs" element={<Programs />} />
             <Route path="/programs/:id" element={<ProgramDetail />} />
             <Route path="/discovery" element={<Discovery />} />
+            <Route path="/recon" element={<ReconTargets />} />
+            <Route path="/recon/:id" element={<ReconTarget />} />
             <Route path="/changes" element={<Changes />} />
             <Route path="/review" element={<Review />} />
             <Route path="/settings" element={<Settings />} />

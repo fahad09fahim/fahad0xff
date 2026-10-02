@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, ArrowUpDown } from 'lucide-react'
 import { api } from '../api.js'
-import { Spinner, Badge, EmptyState, hostingBadge, statusBadge, confidenceBadge } from '../components/ui.jsx'
+import { Spinner, Badge, EmptyState, hostingBadge, statusBadge, confidenceBadge, formatDateTime } from '../components/ui.jsx'
 
 const HOSTING = ['', 'SELF_HOSTED', 'THIRD_PARTY']
 const REWARDS = ['', 'PAID', 'VDP', 'HALL_OF_FAME', 'SWAG', 'NONE', 'UNKNOWN']
@@ -177,8 +177,8 @@ export default function Programs() {
                       {p.program_launch_date || '—'}
                       {p.recently_launched && <span className="block"><Badge tone="violet">Recently launched</Badge></span>}
                     </td>
-                    <td className="td mono text-xs text-slate-400">{p.first_seen?.slice(0, 10) || '—'}</td>
-                    <td className="td mono text-xs text-slate-400">{p.last_verified?.slice(0, 10) || '—'}</td>
+                    <td className="td mono text-xs text-slate-400">{formatDateTime(p.first_seen)}</td>
+                    <td className="td mono text-xs text-slate-400">{formatDateTime(p.last_verified)}</td>
                   </tr>
                 ))}
               </tbody>

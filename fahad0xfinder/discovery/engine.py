@@ -29,6 +29,7 @@ from .search import SearchEngine
 from .security_txt import discover_from_domains, fetch_security_txt
 from .sources import DiscoveryCandidate
 from .dataset import fetch_bounty_targets, DatasetProgram
+from .dorks import build_dorks
 from ..verification.legitimacy import classify
 from ..verification.organization import extract_organization
 from ..verification.platform import detect_platform
@@ -50,7 +51,9 @@ _SECURITY_PAGE_HINTS = (
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    from ..utils.timeutil import now_iso
+
+    return now_iso()
 
 
 def _is_recently_launched(launch_date: str) -> bool:
@@ -190,6 +193,8 @@ class DiscoveryEngine:
         settings = self.settings
         stats = {
             "queries": 0,
+            "dorks": 0,
+            "dork_results": 0,
             "urls_discovered": 0,
             "unique_domains": 0,
             "candidates": 0,
@@ -223,6 +228,17 @@ class DiscoveryEngine:
         )
         candidates: list[DiscoveryCandidate] = search.run(queries, progress=self._progress)
         stats["urls_discovered"] = len(candidates)
+
+        # Yandex-operator dorks — run against Yandex only (operator-specific).
+        dorks = build_dorks()
+        if dorks and sources_cfg.get("yandex", True):
+            self._progress("dorks", {"status": "Running Yandex dorks", "dorks": len(dorks)})
+            dork_candidates = search.run(
+                dorks, progress=self._progress, limit=20, only_providers=["yandex"]
+            )
+            candidates.extend(dork_candidates)
+            stats["dorks"] = len(dorks)
+            stats["dork_results"] = len(dork_candidates)
 
         # Collect unique domains from candidates for security.txt checks.
         domains: list[str] = []

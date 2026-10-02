@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Save, Send, MessageSquare, Clock, BellRing } from 'lucide-react'
 import { api } from '../api.js'
-import { Spinner, Badge, useToast } from '../components/ui.jsx'
+import { Spinner, Badge, useToast, formatDateTime } from '../components/ui.jsx'
 
 const SCHEDULE_OPTIONS = [
   { value: 'manual', label: 'Manual only' },
@@ -15,9 +15,11 @@ export default function Settings() {
   const toast = useToast()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [webhook, setWebhook] = useState('')
-  const [clearWebhook, setClearWebhook] = useState(false)
-  const [testing, setTesting] = useState(false)
+  const [programWebhook, setProgramWebhook] = useState('')
+  const [reconWebhook, setReconWebhook] = useState('')
+  const [clearProgram, setClearProgram] = useState(false)
+  const [clearRecon, setClearRecon] = useState(false)
+  const [testing, setTesting] = useState('')
   const [saving, setSaving] = useState(false)
   const [notifications, setNotifications] = useState([])
 
@@ -41,12 +43,16 @@ export default function Settings() {
     setSaving(true)
     try {
       const payload = {}
-      if (webhook.trim()) payload.discord_webhook_url = webhook.trim()
-      if (clearWebhook) payload.clear_webhook = true
+      if (programWebhook.trim()) payload.discord_webhook_url = programWebhook.trim()
+      if (clearProgram) payload.clear_webhook = true
+      if (reconWebhook.trim()) payload.recon_webhook_url = reconWebhook.trim()
+      if (clearRecon) payload.clear_recon_webhook = true
       const s = await api.saveSettings(payload)
       setSettings(s)
-      setWebhook('')
-      setClearWebhook(false)
+      setProgramWebhook('')
+      setReconWebhook('')
+      setClearProgram(false)
+      setClearRecon(false)
       toast.success('Settings saved')
     } catch (e) {
       toast.error(e.message)
@@ -65,16 +71,16 @@ export default function Settings() {
     }
   }
 
-  async function testWebhook() {
-    setTesting(true)
+  async function testWebhook(which, url) {
+    setTesting(which)
     try {
-      const r = await api.testWebhook(webhook.trim() || null)
-      if (r.success) toast.success('Webhook test successful')
+      const r = await api.testWebhook(url.trim() || null, which)
+      if (r.success) toast.success(`${which === 'recon' ? 'Recon' : 'Programs'} webhook test successful`)
       else toast.error(`Webhook failed: ${r.error}`)
     } catch (e) {
       toast.error(e.message)
     } finally {
-      setTesting(false)
+      setTesting('')
     }
   }
 
@@ -89,42 +95,33 @@ export default function Settings() {
         <p className="text-sm text-slate-500 mt-0.5">Discord, notifications, and scheduling</p>
       </div>
 
-      {/* Discord */}
-      <div className="card p-6">
-        <h3 className="font-semibold text-slate-200 flex items-center gap-2 mb-4">
-          <MessageSquare className="w-4 h-4 text-accent-cyan" /> Discord webhook
-        </h3>
-        <div className="flex items-center gap-2 mb-3">
-          <Badge tone={s.webhook_configured ? 'green' : 'red'}>
-            {s.webhook_configured ? 'Webhook configured' : 'Webhook not configured'}
-          </Badge>
-          {!s.webhook_configured && (
-            <p className="text-xs text-slate-500">Create a webhook in Discord → channel → Integrations → Webhooks.</p>
-          )}
-        </div>
-        <label className="label">Webhook URL</label>
-        <input
-          type="password"
-          className="input mono"
-          placeholder={s.webhook_configured ? '•••••••• (enter a new URL to replace)' : 'https://discord.com/api/webhooks/…'}
-          value={webhook}
-          onChange={(e) => setWebhook(e.target.value)}
-        />
-        {s.webhook_configured && (
-          <label className="flex items-center gap-2 mt-2 text-xs text-slate-400">
-            <input type="checkbox" checked={clearWebhook} onChange={(e) => setClearWebhook(e.target.checked)} />
-            Clear stored webhook
-          </label>
-        )}
-        <div className="flex gap-2 mt-4">
-          <button className="btn-secondary" onClick={testWebhook} disabled={testing || (!webhook.trim() && !s.webhook_configured)}>
-            {testing ? <Spinner className="w-4 h-4" /> : <Send className="w-4 h-4" />} Test webhook
-          </button>
-          <button className="btn-primary" onClick={save} disabled={saving}>
-            <Save className="w-4 h-4" /> Save
-          </button>
-        </div>
-      </div>
+      {/* Webhooks — one per job type */}
+      <WebhookCard
+        title="Program discovery webhook"
+        hint="Receives bug-bounty program discovery / change / status notifications."
+        configured={s.webhook_configured}
+        value={programWebhook}
+        onChange={setProgramWebhook}
+        clear={clearProgram}
+        onClear={setClearProgram}
+        testing={testing === 'programs'}
+        onTest={() => testWebhook('programs', programWebhook)}
+        onSave={save}
+        saving={saving}
+      />
+      <WebhookCard
+        title="Recon webhook"
+        hint="Receives recon results (summary embed + attached report). Leave empty to fall back to the program webhook. Each recon target can also override this."
+        configured={s.recon_webhook_configured}
+        value={reconWebhook}
+        onChange={setReconWebhook}
+        clear={clearRecon}
+        onClear={setClearRecon}
+        testing={testing === 'recon'}
+        onTest={() => testWebhook('recon', reconWebhook)}
+        onSave={save}
+        saving={saving}
+      />
 
       {/* Notification toggles */}
       <div className="card p-6">
@@ -139,6 +136,7 @@ export default function Settings() {
           <ToggleRow label="Status changes" checked={s.notify_status_change} onChange={(v) => toggle('notify_status_change', v)} />
           <ToggleRow label="Eligibility changes" checked={s.notify_eligibility_change} onChange={(v) => toggle('notify_eligibility_change', v)} />
           <ToggleRow label="Policy / disclosure changes" checked={s.notify_policy_change} onChange={(v) => toggle('notify_policy_change', v)} />
+          <ToggleRow label="Recon scan results (brief + attachment)" checked={s.notify_recon} onChange={(v) => toggle('notify_recon', v)} />
         </div>
       </div>
 
@@ -190,13 +188,52 @@ export default function Settings() {
                   <span className="text-slate-300 capitalize">{n.kind}</span>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs text-slate-400 mono">{n.sent_at?.replace('T', ' ').slice(0, 19)}</p>
+                  <p className="text-xs text-slate-400 mono">{formatDateTime(n.sent_at)}</p>
                   {n.error && <p className="text-xs text-accent-red">{n.error}</p>}
                 </div>
               </li>
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  )
+}
+
+function WebhookCard({ title, hint, configured, value, onChange, clear, onClear, testing, onTest, onSave, saving }) {
+  return (
+    <div className="card p-6">
+      <h3 className="font-semibold text-slate-200 flex items-center gap-2 mb-1">
+        <MessageSquare className="w-4 h-4 text-accent-cyan" /> {title}
+      </h3>
+      <p className="text-xs text-slate-500 mb-3">{hint}</p>
+      <div className="flex items-center gap-2 mb-3">
+        <Badge tone={configured ? 'green' : 'red'}>{configured ? 'Configured' : 'Not configured'}</Badge>
+        {!configured && (
+          <p className="text-xs text-slate-500">Create a webhook in Discord → channel → Integrations → Webhooks.</p>
+        )}
+      </div>
+      <label className="label">Webhook URL</label>
+      <input
+        type="password"
+        className="input mono"
+        placeholder={configured ? '•••••••• (enter a new URL to replace)' : 'https://discord.com/api/webhooks/…'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {configured && (
+        <label className="flex items-center gap-2 mt-2 text-xs text-slate-400">
+          <input type="checkbox" checked={clear} onChange={(e) => onClear(e.target.checked)} />
+          Clear stored webhook
+        </label>
+      )}
+      <div className="flex gap-2 mt-4">
+        <button className="btn-secondary" onClick={onTest} disabled={testing || (!value.trim() && !configured)}>
+          {testing ? <Spinner className="w-4 h-4" /> : <Send className="w-4 h-4" />} Test
+        </button>
+        <button className="btn-primary" onClick={onSave} disabled={saving}>
+          <Save className="w-4 h-4" /> Save
+        </button>
       </div>
     </div>
   )

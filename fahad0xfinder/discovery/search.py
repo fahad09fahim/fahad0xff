@@ -517,12 +517,19 @@ class SearchEngine:
         queries: list[str],
         progress: Callable[[str, dict], None] | None = None,
         limit: int = 20,
+        only_providers: list[str] | None = None,
     ) -> list[DiscoveryCandidate]:
         """Run all queries against all active providers. Returns deduplicated
-        candidate list. Never raises for a single provider failure."""
+        candidate list. Never raises for a single provider failure.
+
+        ``only_providers`` restricts the run to the named providers (used for
+        Yandex-operator dorks, which only Yandex understands).
+        """
         candidates: list[DiscoveryCandidate] = []
         seen: set[str] = set()
         providers = self._build_providers()
+        if only_providers:
+            providers = [p for p in providers if p.name in only_providers]
 
         if progress:
             progress("search", {"queries": len(queries), "providers": len(providers)})
